@@ -1,0 +1,11 @@
+# Dart/Flutter
+.dart_tool/
+.pub-cache/
+.pub/
+build/
+coverage/
+pubspec.lock
+
+# OS
+.DS_Store
+Thumbs.db
