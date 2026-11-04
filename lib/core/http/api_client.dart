@@ -52,11 +52,11 @@ class ApiClient {
           );
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
-      throw ApiException('Tiempo de espera agotado al conectar con el servidor.');
+      throw ApiException('La conexion tardo demasiado. Intenta de nuevo.');
     } on SocketException {
-      throw ApiException('No se pudo conectar con el servidor.');
+      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
     } on http.ClientException {
-      throw ApiException('Error de red.');
+      throw ApiException('Error de red. Intenta de nuevo.');
     }
 
     if (response.statusCode == 401) {
