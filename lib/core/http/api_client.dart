@@ -28,6 +28,9 @@ class ApiClient {
   Future<dynamic> post(String path, {Map<String, dynamic>? body}) =>
       _request('POST', path, body: body);
 
+  Future<dynamic> put(String path, {Map<String, dynamic>? body}) =>
+      _request('PUT', path, body: body);
+
   Future<dynamic> _request(String method, String path, {Map<String, dynamic>? body}) async {
     final uri = Uri.parse('${Env.apiBaseUrl}$path');
     final headers = <String, String>{'Content-Type': 'application/json'};
