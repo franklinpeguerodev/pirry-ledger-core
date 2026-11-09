@@ -33,6 +33,73 @@ class ApiClient {
 
   Future<dynamic> delete(String path) => _request('DELETE', path);
 
+  /// Sube un archivo como `multipart/form-data`.
+  ///
+  /// El backend espera exactamente un archivo y en el campo `file` (ADR 015).
+  /// El `Content-Type` lo pone la libreria con su propio limite de frontera:
+  /// por eso no se manda a mano.
+  Future<dynamic> putMultipart(
+    String path, {
+    required String filePath,
+    String field = 'file',
+  }) async {
+    final uri = Uri.parse('${Env.apiBaseUrl}$path');
+    final token = await _storage.readToken();
+    final request = http.MultipartRequest('PUT', uri);
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    request.files.add(await http.MultipartFile.fromPath(field, filePath));
+
+    http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(
+            const Duration(seconds: 120),
+          );
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException('La subida tardo demasiado. Intenta de nuevo.');
+    } on SocketException {
+      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
+    } on http.ClientException {
+      throw ApiException('Error de red. Intenta de nuevo.');
+    }
+
+    return _handle(response);
+  }
+
+  /// Descarga una URL firmada.
+  ///
+  /// No lleva la cabecera `Authorization`: la firma de la URL es la
+  /// credencial y mandarle el token de la sesion a un tercero lo expone
+  /// (ADR 015).
+  Future<List<int>> downloadBytes(String url) async {
+    final uri = Uri.parse(url);
+
+    http.Response response;
+    try {
+      final streamed = await _client.send(http.Request('GET', uri)).timeout(
+            const Duration(seconds: 60),
+          );
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException('La descarga tardo demasiado. Intenta de nuevo.');
+    } on SocketException {
+      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
+    } on http.ClientException {
+      throw ApiException('Error de red. Intenta de nuevo.');
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        'No se pudo descargar la imagen.',
+        statusCode: response.statusCode,
+      );
+    }
+
+    return response.bodyBytes;
+  }
+
   Future<dynamic> _request(String method, String path, {Map<String, dynamic>? body}) async {
     final uri = Uri.parse('${Env.apiBaseUrl}$path');
     final headers = <String, String>{'Content-Type': 'application/json'};
@@ -59,6 +126,13 @@ class ApiClient {
       throw ApiException('Error de red. Intenta de nuevo.');
     }
 
+    return _handle(response);
+  }
+
+  /// Traduce la respuesta HTTP: 401 cierra la sesion, los demas errores
+  /// devuelven el mensaje controlado del backend y el cuerpo Exitoso se
+  /// devuelve ya decodificado.
+  Future<dynamic> _handle(http.Response response) async {
     if (response.statusCode == 401) {
       await _storage.clearToken();
       onUnauthorized?.call();
