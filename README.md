@@ -35,6 +35,25 @@ hay ni cual falta:
 
 ## Comandos
 
+### Sesion y sucursal
+
+El contrato de `GET /me` se contrasto con el backend en la revision `1fa48d2`.
+`MeResponse` y `AuthState` incluyen `branchId`, recibido al iniciar sesion y al
+restaurarla. El campo es opcional para admitir consumidores y respuestas
+anteriores. Al cerrar sesion se limpia junto con el usuario.
+
+Si falla la restauracion por red o por indisponibilidad del servidor, el token
+se conserva y el estado expone el error. La app puede reintentar llamando a
+`AuthController.init()`. La sesion solo se considera autenticada cuando `/me`
+responde correctamente. Un `401` descarta el token. La interfaz de reintento
+corresponde a cada app consumidora.
+
+Las pruebas de autenticacion usan respuestas simuladas para verificar estos
+flujos y el cambio de sucursal entre cuentas. Las apps consumidoras requieren
+su propia verificacion con la misma revision del core.
+
+### Verificacion
+
 ```powershell
 flutter analyze
 flutter test
