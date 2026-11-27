@@ -58,3 +58,32 @@ su propia verificacion con la misma revision del core.
 flutter analyze
 flutter test
 ```
+
+## Errores HTTP controlados
+
+`ApiException` conserva `message` y `statusCode` y añade `code` opcional y
+`details`, un mapa vacío cuando no hay datos públicos reconocidos. Las llamadas
+existentes y `toString()` mantienen su contrato; el texto del error sigue siendo
+solo el mensaje controlado (RD-07 y RD-08).
+
+Para el código `UnfinishedInvoices`, `details['invoices']` conserva únicamente
+`invoiceId`, `issuerId` e `issuerName`. Las listas y sus elementos son inmutables.
+Una lista mal formada se descarta completa para evitar presentar bloqueos
+parciales. Los demás campos del cuerpo se descartan. El consumidor decide cómo
+presentar esos datos y el backend conserva las reglas de cierre.
+
+`ApiClient` admite un cliente HTTP opcional para probar respuestas sin red.
+`dispose()` cierra el cliente utilizado, también cuando fue inyectado.
+
+Verificación del agente, autorizada por Franklin, el 27 de noviembre de 2026
+
+- Se observó primero la pérdida del código en la prueba HTTP, valor recibido
+  nulo frente a `UnfinishedInvoices`.
+- `flutter test --no-pub`, 28 pruebas aprobadas, incluidas 13 pruebas HTTP.
+- `flutter analyze --no-pub`, sin incidencias.
+- Se comprobaron errores anteriores, JSON inválido, listas mal formadas,
+  filtrado de campos, inmutabilidad, `401` con limpieza de sesión, fallo de red
+  sin limpieza y respuestas exitosas o vacías.
+- Admin consume la lista para revisar bloqueos. La aplicación Standard requiere
+  verificar su compilación con esta revisión. La prueba de cierre con datos
+  reales en Android queda pendiente.

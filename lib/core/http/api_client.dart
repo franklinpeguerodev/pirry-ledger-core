@@ -10,7 +10,11 @@ import 'package:pirry_ledger_core/core/http/api_exception.dart';
 import 'package:pirry_ledger_core/core/storage/secure_token_storage.dart';
 
 class ApiClient {
-  ApiClient(this._storage) {
+  ApiClient(this._storage, {http.Client? client}) {
+    if (client != null) {
+      _client = client;
+      return;
+    }
     final ioHttpClient = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     _client = IOClient(ioHttpClient);
@@ -53,14 +57,16 @@ class ApiClient {
 
     http.Response response;
     try {
-      final streamed = await _client.send(request).timeout(
-            const Duration(seconds: 120),
-          );
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 120));
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException('La subida tardo demasiado. Intenta de nuevo.');
     } on SocketException {
-      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
+      throw ApiException(
+        'No se pudo conectar con el servidor. Revisa tu conexion.',
+      );
     } on http.ClientException {
       throw ApiException('Error de red. Intenta de nuevo.');
     }
@@ -78,14 +84,16 @@ class ApiClient {
 
     http.Response response;
     try {
-      final streamed = await _client.send(http.Request('GET', uri)).timeout(
-            const Duration(seconds: 60),
-          );
+      final streamed = await _client
+          .send(http.Request('GET', uri))
+          .timeout(const Duration(seconds: 60));
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException('La descarga tardo demasiado. Intenta de nuevo.');
     } on SocketException {
-      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
+      throw ApiException(
+        'No se pudo conectar con el servidor. Revisa tu conexion.',
+      );
     } on http.ClientException {
       throw ApiException('Error de red. Intenta de nuevo.');
     }
@@ -100,7 +108,11 @@ class ApiClient {
     return response.bodyBytes;
   }
 
-  Future<dynamic> _request(String method, String path, {Map<String, dynamic>? body}) async {
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
     final uri = Uri.parse('${Env.apiBaseUrl}$path');
     final headers = <String, String>{'Content-Type': 'application/json'};
     final token = await _storage.readToken();
@@ -114,14 +126,16 @@ class ApiClient {
       if (body != null) {
         request.body = jsonEncode(body);
       }
-      final streamed = await _client.send(request).timeout(
-            const Duration(seconds: 30),
-          );
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException('La conexion tardo demasiado. Intenta de nuevo.');
     } on SocketException {
-      throw ApiException('No se pudo conectar con el servidor. Revisa tu conexion.');
+      throw ApiException(
+        'No se pudo conectar con el servidor. Revisa tu conexion.',
+      );
     } on http.ClientException {
       throw ApiException('Error de red. Intenta de nuevo.');
     }
@@ -136,17 +150,11 @@ class ApiClient {
     if (response.statusCode == 401) {
       await _storage.clearToken();
       onUnauthorized?.call();
-      throw ApiException(
-        _parseMessage(response.body),
-        statusCode: 401,
-      );
+      throw _parseError(response);
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(
-        _parseMessage(response.body),
-        statusCode: response.statusCode,
-      );
+      throw _parseError(response);
     }
 
     if (response.body.isEmpty) {
@@ -155,16 +163,47 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
-  String _parseMessage(String body) {
+  ApiException _parseError(http.Response response) {
+    Map<String, dynamic> body = const {};
     try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic> && decoded['message'] is String) {
-        return decoded['message'] as String;
-      }
-    } catch (_) {
-      // Ignorar: se devuelve el mensaje generico.
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } on FormatException {
+      // No se expone un cuerpo que no respeta el contrato JSON.
     }
-    return 'Ocurrio un error inesperado.';
+    final code = body['code'] is String ? body['code'] as String : null;
+    final invoices = body['invoices'];
+    final details = <String, dynamic>{};
+    // Solo se conservan los datos públicos del contrato de cierre rechazado.
+    // Una lista incompleta o mal formada no se presenta como lista exacta.
+    if (code == 'UnfinishedInvoices' &&
+        invoices is List &&
+        invoices.every(
+          (row) =>
+              row is Map<String, dynamic> &&
+              row['invoiceId'] is String &&
+              (row['invoiceId'] as String).isNotEmpty &&
+              row['issuerId'] is String &&
+              (row['issuerId'] as String).isNotEmpty &&
+              row['issuerName'] is String,
+        )) {
+      details['invoices'] = List<Map<String, String>>.unmodifiable([
+        for (final row in invoices)
+          Map<String, String>.unmodifiable({
+            'invoiceId': row['invoiceId'] as String,
+            'issuerId': row['issuerId'] as String,
+            'issuerName': row['issuerName'] as String,
+          }),
+      ]);
+    }
+    return ApiException(
+      body['message'] is String
+          ? body['message'] as String
+          : 'Ocurrio un error inesperado.',
+      statusCode: response.statusCode,
+      code: code,
+      details: details,
+    );
   }
 
   void dispose() {
