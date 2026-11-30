@@ -9,3 +9,6 @@ pubspec.lock
 # OS
 .DS_Store
 Thumbs.db
+
+# Skills locales de Codex
+/.agents/skills/
