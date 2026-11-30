@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirry_ledger_core/core/http/api_client.dart';
+import 'package:pirry_ledger_core/core/http/api_exception.dart';
 import 'package:pirry_ledger_core/core/storage/secure_token_storage.dart';
 import 'package:pirry_ledger_core/features/auth/data/auth_repository.dart';
 
@@ -9,6 +10,7 @@ class AuthState {
     this.name,
     this.email,
     this.role,
+    this.branchId,
     this.error,
   });
 
@@ -16,6 +18,7 @@ class AuthState {
   final String? name;
   final String? email;
   final String? role;
+  final String? branchId;
   final String? error;
 
   bool get isAuthenticated => role != null && role!.isNotEmpty;
@@ -27,6 +30,7 @@ class AuthState {
     String? name,
     String? email,
     String? role,
+    String? branchId,
     String? error,
     bool clearError = false,
   }) {
@@ -35,6 +39,7 @@ class AuthState {
       name: name ?? this.name,
       email: email ?? this.email,
       role: role ?? this.role,
+      branchId: branchId ?? this.branchId,
       error: clearError ? null : (error ?? this.error),
     );
   }
@@ -64,10 +69,19 @@ class AuthController extends StateNotifier<AuthState> {
         name: me.name,
         email: me.email,
         role: me.role,
+        branchId: me.branchId,
       );
+    } on ApiException catch (error) {
+      if (error.statusCode == 401) {
+        await _storage.clearToken();
+        state = const AuthState();
+        return;
+      }
+      state = AuthState(error: error.message);
     } catch (_) {
-      await _storage.clearToken();
-      state = const AuthState();
+      state = const AuthState(
+        error: 'No se pudo restaurar la sesión. Intenta de nuevo.',
+      );
     }
   }
 
@@ -77,7 +91,12 @@ class AuthController extends StateNotifier<AuthState> {
       final token = await _repo.login(email, password);
       await _storage.saveToken(token);
       final me = await _repo.me();
-      state = AuthState(name: me.name, email: me.email, role: me.role);
+      state = AuthState(
+        name: me.name,
+        email: me.email,
+        role: me.role,
+        branchId: me.branchId,
+      );
       return true;
     } on Exception catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -127,9 +146,10 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   return client;
 });
 
-final authControllerProvider =
-    StateNotifierProvider<AuthController, AuthState>((ref) {
-  return AuthController(ref.read(secureTokenStorageProvider), ref);
-});
+final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
+  (ref) {
+    return AuthController(ref.read(secureTokenStorageProvider), ref);
+  },
+);
 
 // Repositorios de usuarios y permisos viven en cada app, no en el core.
